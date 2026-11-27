@@ -80,6 +80,8 @@ function parseFrames(buf) {
 const { spawn } = require("child_process");
 const os = require("os");
 const KBPS = process.env.BITRATE_KBPS || "128";
+// Loudness target in LUFS: every song is leveled to this. -14 = streaming-app level, -11 = louder, radio-style.
+const LOUDNESS = process.env.LOUDNESS_LUFS || "-11";
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 const CACHE_DIR = path.join(os.tmpdir(), `radio-${KBPS}k`);
 fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -103,7 +105,7 @@ function runConverter() {
   converting = name;
   const tmp = cachedPath(name) + ".part";
   const args = ["-hide_banner", "-loglevel", "error", "-y", "-i", path.join(MUSIC_DIR, name),
-    "-vn", "-map_metadata", "-1", "-ac", "2", "-ar", "44100", "-b:a", `${KBPS}k`, "-f", "mp3", tmp];
+    "-vn", "-map_metadata", "-1", "-af", `loudnorm=I=${LOUDNESS}:TP=-1:LRA=11`, "-ac", "2", "-ar", "44100", "-b:a", `${KBPS}k`, "-f", "mp3", tmp];
   const p = spawn(FFMPEG, args, { stdio: ["ignore", "ignore", "inherit"] });
   p.on("error", (e) => {
     ffmpegOk = false;
