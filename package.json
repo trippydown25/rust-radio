@@ -1,0 +1,12 @@
+{
+  "name": "rust-radio",
+  "version": "1.0.0",
+  "description": "Loops MP3s as a live stream for Rust boomboxes",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
