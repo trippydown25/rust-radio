@@ -83,8 +83,31 @@ const KBPS = process.env.BITRATE_KBPS || "128";
 // Loudness target in LUFS: every song is leveled to this. -14 = streaming-app level, -11 = louder, radio-style.
 const LOUDNESS = process.env.LOUDNESS_LUFS || "-11";
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
-const CACHE_DIR = path.join(os.tmpdir(), `radio-${KBPS}k`);
+// Converted songs live next to the code, so the copies made during the Render build
+// are still there every time the server wakes up.
+const CACHE_DIR = path.join(__dirname, "converted");
 fs.mkdirSync(CACHE_DIR, { recursive: true });
+
+function ffmpegArgs(input, output) {
+  return ["-hide_banner", "-loglevel", "error", "-y", "-i", input,
+    "-vn", "-map_metadata", "-1", "-af", `loudnorm=I=${LOUDNESS}:TP=-1:LRA=11`, "-ac", "2",
+    "-ar", "44100", "-b:a", `${KBPS}k`, "-f", "mp3", output];
+}
+
+// Build mode (Render build command: node server.js --build): convert every song, then exit.
+if (process.argv.includes("--build")) {
+  const { spawnSync } = require("child_process");
+  const files = fs.readdirSync(MUSIC_DIR).filter((f) => f.toLowerCase().endsWith(".mp3"));
+  for (const name of files) {
+    const out = path.join(CACHE_DIR, name);
+    if (fs.existsSync(out)) continue;
+    const r = spawnSync(FFMPEG, ffmpegArgs(path.join(MUSIC_DIR, name), out + ".part"), { stdio: "inherit" });
+    if (r.error) { console.log("ffmpeg not available during build:", r.error.message); break; }
+    if (r.status === 0) { fs.renameSync(out + ".part", out); console.log("Leveled + converted:", name); }
+    else console.log("Could not convert (will play original):", name);
+  }
+  process.exit(0);
+}
 const convertQueue = [];
 let converting = null; // name of the song being converted right now
 let ffmpegOk = true;
@@ -104,9 +127,7 @@ function runConverter() {
   const name = convertQueue.shift();
   converting = name;
   const tmp = cachedPath(name) + ".part";
-  const args = ["-hide_banner", "-loglevel", "error", "-y", "-i", path.join(MUSIC_DIR, name),
-    "-vn", "-map_metadata", "-1", "-af", `loudnorm=I=${LOUDNESS}:TP=-1:LRA=11`, "-ac", "2", "-ar", "44100", "-b:a", `${KBPS}k`, "-f", "mp3", tmp];
-  const p = spawn(FFMPEG, args, { stdio: ["ignore", "ignore", "inherit"] });
+  const p = spawn(FFMPEG, ffmpegArgs(path.join(MUSIC_DIR, name), tmp), { stdio: ["ignore", "ignore", "inherit"] });
   p.on("error", (e) => {
     ffmpegOk = false;
     console.log("ffmpeg not available, playing original files:", e.message);
@@ -187,12 +208,12 @@ function tick() {
 }
 
 // Convert the whole library in the background (in play order), and start the clock
-// once the first song is ready (or after 60s / if ffmpeg is missing, using originals).
+// once the first song is ready (or after 3 min / if ffmpeg is missing, using originals).
 playlist = shuffledFiles();
 playlist.forEach(queueConvert);
 const bootAt = Date.now();
 const waitFirst = setInterval(() => {
-  if (!ffmpegOk || fs.existsSync(cachedPath(playlist[0])) || Date.now() - bootAt > 60000) {
+  if (!ffmpegOk || fs.existsSync(cachedPath(playlist[0])) || Date.now() - bootAt > 180000) {
     clearInterval(waitFirst);
     startTime = Date.now();
     setInterval(tick, TICK_MS);
